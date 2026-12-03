@@ -9,7 +9,7 @@ import gardenlinux.oci.__main__ as oci_main
 from gardenlinux.oci import Podman, Repository
 from gardenlinux.oci.podman_context import PodmanContext
 
-from ..constants import REGISTRY, REPO_NAME, TEST_DATA_DIR
+from ..constants import REGISTRY, REPO_NAME, TEST_COMMIT, TEST_DATA_DIR, TEST_VERSION
 
 
 def test_main_build_image(
@@ -179,6 +179,14 @@ def test_main_push_image(
                     image_id,
                     "--destination",
                     f"docker://{REGISTRY}/{REPO_NAME}/kidden:latest",
+                    "--cname",
+                    "container-test",
+                    "--arch",
+                    "arm64",
+                    "--version",
+                    TEST_VERSION,
+                    "--commit",
+                    TEST_COMMIT,
                     "--insecure",
                 ],
             )

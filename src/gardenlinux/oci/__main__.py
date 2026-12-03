@@ -69,7 +69,9 @@ def _add_build_arg_to_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_cname_to_parser(parser: argparse.ArgumentParser) -> None:
+def _add_cname_to_parser(
+    parser: argparse.ArgumentParser, required: bool = True
+) -> None:
     """
     Add `--cname` to the given argument parser.
 
@@ -80,13 +82,15 @@ def _add_cname_to_parser(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         "--cname",
-        required=True,
+        required=required,
         dest="cname",
         help="Garden Linux Canonical Name",
     )
 
 
-def _add_commit_to_parser(parser: argparse.ArgumentParser) -> None:
+def _add_commit_to_parser(
+    parser: argparse.ArgumentParser, required: bool = True
+) -> None:
     """
     Add `--commit` to the given argument parser.
 
@@ -97,7 +101,7 @@ def _add_commit_to_parser(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         "--commit",
-        required=False,
+        required=required,
         dest="commit",
         help="Commit ID or hash",
     )
@@ -402,7 +406,14 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_repository_to_parser(push_image_parser)
     _add_oci_tag_to_parser(push_image_parser, False)
     _add_oci_destination_to_parser(push_image_parser)
+    _add_cname_to_parser(push_image_parser, False)
+    _add_arch_to_parser(push_image_parser)
+    _add_version_to_parser(push_image_parser)
+    _add_commit_to_parser(push_image_parser, False)
+    _add_manifest_file_to_parser(push_image_parser)
+    _add_cosign_file_to_parser(push_image_parser)
     _add_oci_insecure_to_parser(push_image_parser)
+    _add_additional_tag_list_to_parser(push_image_parser)
 
     push_index_from_directory_parser = subparsers.add_parser(
         "push-index-from-directory"
@@ -590,10 +601,38 @@ def main() -> None:
             Podman(insecure=args.insecure).push(
                 args.repository, oci_tag=args.tag, destination=args.destination
             )
+
+            registry_name = args.destination if args.destination else args.repository
+
+            image_manifest = None
+            image_resource = Repository(registry_name, insecure=args.insecure)
+            is_modified = args.cname or args.arch or args.version or args.commit
+
+            if is_modified or args.cosign_file:
+                image_manifest = image_resource.get_image_manifest_object()
+
+            if is_modified:
+                image_resource.extend_image_manifest(
+                    image_manifest,  # type: ignore[arg-type]
+                    args.cname,
+                    args.arch,
+                    args.version,
+                    args.commit,
+                )
+
+                image_resource.push_manifest(
+                    image_manifest,  # type: ignore[arg-type]
+                    args.manifest_file,
+                    args.additional_tag,
+                )
+
+            if args.cosign_file:
+                print(image_manifest.digest, file=open(args.cosign_file, "w"))  # type: ignore[union-attr]
         case "push-index-from-directory":
             index_resource = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
+
             index_resource.push_index_from_directory(
                 args.directory, args.additional_tag
             )
@@ -617,7 +656,10 @@ def main() -> None:
                 raise RuntimeError("Data given for OCI image manifest is incomplete")
 
             repository.push_manifest_and_artifacts_from_directory(
-                manifest, args.directory, args.manifest_file, args.additional_tag
+                manifest,
+                args.directory,
+                args.manifest_file,
+                args.additional_tag,
             )
 
             if args.cosign_file:
