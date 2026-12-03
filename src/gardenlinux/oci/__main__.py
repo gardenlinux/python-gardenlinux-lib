@@ -69,7 +69,9 @@ def _add_build_arg_to_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_cname_to_parser(parser: argparse.ArgumentParser) -> None:
+def _add_cname_to_parser(
+    parser: argparse.ArgumentParser, required: bool = True
+) -> None:
     """
     Add `--cname` to the given argument parser.
 
@@ -80,13 +82,15 @@ def _add_cname_to_parser(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         "--cname",
-        required=True,
+        required=required,
         dest="cname",
         help="Garden Linux Canonical Name",
     )
 
 
-def _add_commit_to_parser(parser: argparse.ArgumentParser) -> None:
+def _add_commit_to_parser(
+    parser: argparse.ArgumentParser, required: bool = True
+) -> None:
     """
     Add `--commit` to the given argument parser.
 
@@ -97,7 +101,7 @@ def _add_commit_to_parser(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         "--commit",
-        required=False,
+        required=required,
         dest="commit",
         help="Commit ID or hash",
     )
@@ -319,6 +323,24 @@ def _add_oci_tag_to_parser(
     parser.add_argument("--tag", **kwargs)  # type: ignore[arg-type]
 
 
+def _add_validate_to_parser(parser: argparse.ArgumentParser) -> None:
+    """
+    Add `--validate` to the given argument parser.
+
+    :param parser: ArgumentParser instance
+
+    :since: 1.0.0
+    """
+
+    parser.add_argument(
+        "--validate",
+        action=argparse.BooleanOptionalAction,
+        dest="validate",
+        default=True,
+        help="Validate data",
+    )
+
+
 def _add_version_to_parser(parser: argparse.ArgumentParser) -> None:
     """
     Add `--version` to the given argument parser.
@@ -359,6 +381,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_tag_to_parser(add_image_to_index_parser)
     _add_oci_platform_to_parser(add_image_to_index_parser, False)
     _add_oci_insecure_to_parser(add_image_to_index_parser)
+    _add_validate_to_parser(add_image_to_index_parser)
     _add_additional_tag_list_to_parser(add_image_to_index_parser)
 
     build_image_parser = subparsers.add_parser("build-image")
@@ -388,6 +411,7 @@ def get_parser() -> argparse.ArgumentParser:
 
     _add_oci_index_args_to_parser(new_index_parser)
     _add_oci_insecure_to_parser(new_index_parser)
+    _add_validate_to_parser(new_index_parser)
     _add_additional_tag_list_to_parser(new_index_parser)
 
     pull_image_parser = subparsers.add_parser("pull-image")
@@ -402,7 +426,15 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_repository_to_parser(push_image_parser)
     _add_oci_tag_to_parser(push_image_parser, False)
     _add_oci_destination_to_parser(push_image_parser)
+    _add_cname_to_parser(push_image_parser, False)
+    _add_arch_to_parser(push_image_parser)
+    _add_version_to_parser(push_image_parser)
+    _add_commit_to_parser(push_image_parser, False)
+    _add_manifest_file_to_parser(push_image_parser)
+    _add_cosign_file_to_parser(push_image_parser)
+    _add_validate_to_parser(push_image_parser)
     _add_oci_insecure_to_parser(push_image_parser)
+    _add_additional_tag_list_to_parser(push_image_parser)
 
     push_index_from_directory_parser = subparsers.add_parser(
         "push-index-from-directory"
@@ -416,12 +448,14 @@ def get_parser() -> argparse.ArgumentParser:
         help_text="Directory to read index entry files from.",
     )
 
+    _add_validate_to_parser(push_index_from_directory_parser)
     _add_oci_insecure_to_parser(push_index_from_directory_parser)
     _add_additional_tag_list_to_parser(push_index_from_directory_parser)
 
     push_index_tags_parser = subparsers.add_parser("push-index-tags")
 
     _add_oci_index_args_to_parser(push_index_tags_parser)
+    _add_validate_to_parser(push_index_tags_parser)
     _add_oci_insecure_to_parser(push_index_tags_parser)
     _add_oci_tag_to_parser(push_index_tags_parser, multiple=True)
 
@@ -435,6 +469,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_dir_to_parser(push_manifest_parser, "Directory of the build artifacts")
     _add_manifest_file_to_parser(push_manifest_parser)
     _add_cosign_file_to_parser(push_manifest_parser)
+    _add_validate_to_parser(push_manifest_parser)
     _add_oci_insecure_to_parser(push_manifest_parser)
     _add_additional_tag_list_to_parser(push_manifest_parser)
 
@@ -445,6 +480,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_arch_to_parser(push_manifest_tags_parser)
     _add_version_to_parser(push_manifest_tags_parser)
     _add_commit_to_parser(push_manifest_tags_parser)
+    _add_validate_to_parser(push_manifest_tags_parser)
     _add_oci_insecure_to_parser(push_manifest_tags_parser)
     _add_oci_tag_to_parser(push_manifest_tags_parser, multiple=True)
 
@@ -454,6 +490,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_tag_to_parser(push_oci_archive_parser)
     _add_oci_archive_to_parser(push_oci_archive_parser)
     _add_oci_image_ref_name_to_parser(push_oci_archive_parser)
+    _add_validate_to_parser(push_oci_archive_parser)
     _add_oci_insecure_to_parser(push_oci_archive_parser)
     _add_additional_tag_list_to_parser(push_oci_archive_parser)
 
@@ -467,6 +504,7 @@ def get_parser() -> argparse.ArgumentParser:
 
     _add_oci_repository_to_parser(tag_image_parser)
     _add_oci_tag_to_parser(tag_image_parser, False)
+    _add_validate_to_parser(tag_image_parser)
     _add_additional_tag_list_to_parser(tag_image_parser)
 
     return parser
@@ -518,7 +556,7 @@ def main() -> None:
             image_index = index_resource.read_or_generate_index()
             image_index.add_manifest(manifest)
 
-            index_resource.push_index(image_index)
+            index_resource.push_index(image_index, validate=args.validate)
             index_resource.push_index_for_tags(image_index, args.additional_tag)
         case "build-image":
             podman = Podman()
@@ -590,12 +628,26 @@ def main() -> None:
             Podman(insecure=args.insecure).push(
                 args.repository, oci_tag=args.tag, destination=args.destination
             )
+
+            registry_name = args.destination if args.destination else args.repository
+
+            image_resource = Repository(registry_name, insecure=args.insecure)
+            image_manifest = image_resource.get_image_manifest()
+
+            image_resource.extend_image_manifest(
+                image_manifest, args.cname, args.arch, args.version, args.commit
+            )
+
+            image_resource.push_manifest(
+                image_manifest, args.manifest_file, args.additional_tag, args.validate
+            )
         case "push-index-from-directory":
             index_resource = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
+
             index_resource.push_index_from_directory(
-                args.directory, args.additional_tag
+                args.directory, args.additional_tag, args.validate
             )
         case "push-index-tags":
             index_resource = Repository(
@@ -617,7 +669,11 @@ def main() -> None:
                 raise RuntimeError("Data given for OCI image manifest is incomplete")
 
             repository.push_manifest_and_artifacts_from_directory(
-                manifest, args.directory, args.manifest_file, args.additional_tag
+                manifest,
+                args.directory,
+                args.manifest_file,
+                args.additional_tag,
+                args.validate,
             )
 
             if args.cosign_file:

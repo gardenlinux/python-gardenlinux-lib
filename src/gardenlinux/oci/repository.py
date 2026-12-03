@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import jsonschema
 from oras.container import Container as OrasContainer
+from oras.defaults import default_manifest_media_type as OCI_IMAGE_MANIFEST_MEDIA_TYPE
 from oras.layout import NewLayout
 from oras.provider import Registry
 from oras.utils import extract_targz, make_targz
@@ -128,6 +129,46 @@ class Repository(Registry):  # type: ignore[misc]
                 except Exception as login_error:
                     self._logger.error(f"Login error: {str(login_error)}")
 
+    def extend_image_manifest(
+        self,
+        manifest: ImageManifest,
+        cname: str,
+        architecture: str,
+        version: str,
+        commit: str,
+        feature_set: str = "",
+    ) -> ImageManifest:
+        """
+        Extend an OCI image manifest
+
+        :param cname: Canonical name of the manifest
+        :param architecture: Target architecture of the manifest
+        :param version: Artifacts version of the manifest
+        :param commit: The commit hash of the manifest
+        :param feature_set: The expanded list of the included features of this manifest
+
+        :return: (object) OCI image manifest
+        :since:  1.1.0
+        """
+
+        if not architecture:
+            raise ValueError(
+                "Failed to validate input for generating an OCI image manifest"
+            )
+
+        manifest.arch = architecture
+
+        if cname:
+            manifest.cname = cname
+
+        if version:
+            manifest.version = version
+
+        if commit:
+            manifest.commit = commit
+
+        return manifest
+
     def generate_image_manifest(
         self,
         cname: str,
@@ -205,6 +246,30 @@ class Repository(Registry):  # type: ignore[misc]
 
         return manifest
 
+    def get_image_manifest(
+        self,
+        reference: Optional[str] = "",
+    ) -> ImageManifest:
+        """
+        Returns an OCI image manifest.
+
+        :param cname: Canonical name of the manifest
+
+        :return: (object) OCI image manifest
+        :since:  1.1.0
+        """
+
+        if not reference:
+            reference = self._repository_tag
+
+        registry_name = f"{self._repository_name}:{reference}"
+
+        return ImageManifest(
+            self.get_manifest(
+                registry_name, allowed_media_type=OCI_IMAGE_MANIFEST_MEDIA_TYPE
+            )
+        )
+
     def _get_index_without_response_parsing(self) -> Response:
         """
         Return the response of an OCI image index request.
@@ -232,15 +297,18 @@ class Repository(Registry):  # type: ignore[misc]
 
         return self.do_request(  # type: ignore[no-any-return]
             f"{self.prefix}://{self.hostname}/v2/{self._repository_name}/manifests/{reference}",
-            headers={"Accept": "application/vnd.oci.image.manifest.v1+json"},
+            headers={"Accept": OCI_IMAGE_MANIFEST_MEDIA_TYPE},
         )
 
-    def push_index(self, index: Index, tag: Optional[str] = None) -> None:
+    def push_index(
+        self, index: Index, tag: Optional[str] = None, validate: Optional[bool] = False
+    ) -> None:
         """
-        Replaces an old manifest entries with new ones
+        Pushs the given OCI index manifest.
 
-        :param manifests_dir:   Directory where the manifest entries are read from
-        :param additional_tags: Additional tags to push the index with
+        :param index:    OCI index manifest to push
+        :param tag:      Tags to push the index for
+        :param validate: Validate the pushed index to match the expected content
 
         :since: 1.0.0
         """
@@ -252,16 +320,27 @@ class Repository(Registry):  # type: ignore[misc]
 
         self._check_200_response(self._upload_index(index, **index_kwargs))
 
+        if validate:
+            reference = index_kwargs.get("reference", self._repository_tag)
+
+            assert index.extended_dict == self.get_manifest(
+                f"{self._repository_url}:{reference}",
+                allowed_media_type=OCI_IMAGE_INDEX_MEDIA_TYPE,
+            ), "OCI index JSON data mismatch"
+
     def push_index_from_directory(
         self,
         manifests_dir: PathLike[str] | str,
         additional_tags: Optional[List[str]] = None,
+        validate: Optional[bool] = False,
     ) -> None:
         """
-        Replaces an old manifest entries with new ones
+        Pushs the an OCI index manifest based on the OCI image manifests in a given
+        directory.
 
         :param manifests_dir:   Directory where the manifest entries are read from
         :param additional_tags: Additional tags to push the index with
+        :param validate:        Validate the pushed index to match the expected content
 
         :since: 0.7.0
         """
@@ -307,6 +386,13 @@ class Repository(Registry):  # type: ignore[misc]
             new_entries += 1
 
         self.push_index(index)
+
+        if validate:
+            assert index.extended_dict == self.get_manifest(
+                f"{self._repository_url}:{self._repository_tag}",
+                allowed_media_type=OCI_IMAGE_INDEX_MEDIA_TYPE,
+            ), "OCI index JSON data mismatch"
+
         self._logger.info(f"Index pushed with {new_entries} new entries")
 
         if isinstance(additional_tags, Sequence) and len(additional_tags) > 0:
@@ -336,6 +422,7 @@ class Repository(Registry):  # type: ignore[misc]
         manifest: Manifest,
         manifest_file: Optional[str] = None,
         additional_tags: Optional[List[str]] = None,
+        validate: Optional[bool] = False,
     ) -> Manifest:
         """
         Pushes an OCI image manifest.
@@ -344,6 +431,7 @@ class Repository(Registry):  # type: ignore[misc]
         :param artifacts_with_metadata: A list of file names and their artifacts metadata
         :param manifest_file:           File name where the modified manifest is written to
         :param additional_tags:         Additional tags to push the manifest with
+        :param validate:                Validate the pushed manifest to match the expected content
 
         :return: (object) OCI image manifest
         :since:  0.7.0
@@ -352,34 +440,43 @@ class Repository(Registry):  # type: ignore[misc]
         if not isinstance(manifest, Manifest):
             raise RuntimeError("Artifacts image manifest given is invalid")
 
-        repository_name = f"{self._repository_name}:{self._repository_tag}"
-
-        fd, config_file = mkstemp()
-
-        manifest_url = f"{self._repository_url}:{self._repository_tag}"
+        registry_reference = f"{self._repository_tag}"
 
         if isinstance(manifest, ImageManifest):
+            fd, config_file = mkstemp()
+
             try:
                 with fdopen(fd, mode="wb") as fp:
                     fp.write(manifest.config_json)
 
                 self._check_200_response(
-                    self.upload_blob(config_file, repository_name, manifest["config"])
+                    self.upload_blob(
+                        config_file,
+                        f"{self._repository_name}:{self._repository_tag}",
+                        manifest["config"],
+                    )
                 )
 
                 self._logger.debug(
-                    f"gardenlinux.oci.Repository.push_manifest(): Successfully pushed config for {repository_name}"
+                    f"gardenlinux.oci.Repository.push_manifest(): Successfully pushed config for {self._repository_name}:{registry_reference}"
                 )
             finally:
                 Path(config_file).unlink()
 
-            manifest_url += f"-{manifest.flavor}-{manifest.version}-{manifest.commit}-{manifest.arch}"
-        elif not self._repository_tag:
+            registry_reference += f"-{manifest.flavor}-{manifest.version}-{manifest.commit}-{manifest.arch}"
+        elif not registry_reference:
             raise RuntimeError("Failed to push OCI manifest with invalid tag")
 
-        manifest_repository = OrasContainer(manifest_url)
+        manifest_repository = OrasContainer(
+            f"{self._repository_url}:{registry_reference}"
+        )
 
         self._check_200_response(self.upload_manifest(manifest, manifest_repository))
+
+        if validate:
+            assert manifest.extended_dict == self.get_image_manifest(
+                registry_reference
+            ), "OCI image JSON data mismatch"
 
         self._logger.info(
             f"Successfully pushed {manifest_repository} ({manifest.digest})"
@@ -406,6 +503,7 @@ class Repository(Registry):  # type: ignore[misc]
         artifacts_dir: PathLike[str] | str = ".build",
         manifest_file: Optional[str] = None,
         additional_tags: Optional[List[str]] = None,
+        validate: Optional[bool] = False,
     ) -> Manifest:
         """
         Pushes an OCI image manifest and its artifacts.
@@ -415,6 +513,7 @@ class Repository(Registry):  # type: ignore[misc]
         :param artifacts_dir:           Path of the image artifacts
         :param manifest_file:           File name where the modified manifest is written to
         :param additional_tags:         Additional tags to push the manifest with
+        :param validate:                Validate the pushed manifest to match the expected content
 
         :return: (object) OCI image manifest
         :since:  0.7.0
@@ -426,7 +525,7 @@ class Repository(Registry):  # type: ignore[misc]
         if not isinstance(artifacts_dir, PathLike):
             artifacts_dir = Path(artifacts_dir)
 
-        repository_name = f"{self._repository_name}:{self._repository_tag}"
+        registry_name = f"{self._repository_name}:{self._repository_tag}"
 
         # For each file, create sign, attach and push a layer
         for artifact in artifacts_with_metadata:
@@ -455,7 +554,7 @@ class Repository(Registry):  # type: ignore[misc]
                 )
 
                 self._check_200_response(
-                    self.upload_blob(file_path_name, repository_name, layer_dict)
+                    self.upload_blob(file_path_name, registry_name, layer_dict)
                 )
 
                 self._logger.info(
@@ -465,7 +564,7 @@ class Repository(Registry):  # type: ignore[misc]
                 if cleanup_blob and file_path_name.exists():
                     file_path_name.unlink()
 
-        self.push_manifest(manifest, manifest_file, additional_tags)
+        self.push_manifest(manifest, manifest_file, additional_tags, validate)
 
         return manifest
 
@@ -475,6 +574,7 @@ class Repository(Registry):  # type: ignore[misc]
         artifacts_dir: PathLike[str] | str = ".build",
         manifest_file: Optional[str] = None,
         additional_tags: Optional[List[str]] = None,
+        validate: Optional[bool] = False,
     ) -> Manifest:
         """
         Pushes an OCI image manifest and its artifacts from the given directory.
@@ -483,6 +583,7 @@ class Repository(Registry):  # type: ignore[misc]
         :param artifacts_dir:   Path of the image artifacts
         :param manifest_file:   File name where the modified manifest is written to
         :param additional_tags: Additional tags to push the manifest with
+        :param validate:        Validate the pushed manifest to match the expected content
 
         :return: (object) OCI image manifest
         :since:  0.7.0
@@ -532,6 +633,7 @@ class Repository(Registry):  # type: ignore[misc]
             artifacts_dir,
             manifest_file,
             additional_tags,
+            validate,
         )
 
     def push_manifest_for_tags(self, manifest: Manifest, tags: List[str]) -> None:
@@ -574,14 +676,26 @@ class Repository(Registry):  # type: ignore[misc]
         if not oci_image_ref_name:
             oci_image_ref_name = None
 
+        registry_name = f"{self._repository_name}:{self._repository_tag}"
+
         with TemporaryDirectory() as tmpdir:
             tar_file = TarFile.taropen(oci_archive_file_name)
             tar_file.extractall(tmpdir)
 
-            repository_name = f"{self._repository_name}:{self._repository_tag}"
-
             layout = NewLayout(tmpdir)
-            layout.push_to_registry(self, repository_name, tag=oci_image_ref_name)
+            layout.push_to_registry(
+                self, registry_name, do_chunked=True, tag=oci_image_ref_name
+            )
+
+        self._logger.info(f"Successfully pushed {registry_name}")
+
+        if isinstance(additional_tags, Sequence) and len(additional_tags) > 0:
+            self._logger.info(f"Processing {len(additional_tags)} additional tags")
+
+            self.push_manifest_for_tags(
+                self.get_image_manifest(),
+                additional_tags,
+            )
 
     def read_index(self) -> Index:
         """
