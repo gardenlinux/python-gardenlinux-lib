@@ -266,7 +266,7 @@ class Repository(Registry):  # type: ignore[misc]
 
         return ImageManifest(
             self.get_manifest(
-                registry_name, allowed_media_type=OCI_IMAGE_MANIFEST_MEDIA_TYPE
+                registry_name, allowed_media_type=[OCI_IMAGE_MANIFEST_MEDIA_TYPE]
             )
         )
 
@@ -419,8 +419,6 @@ class Repository(Registry):  # type: ignore[misc]
         if not isinstance(manifest, Manifest):
             raise RuntimeError("Artifacts image manifest given is invalid")
 
-        registry_reference = f"{self._repository_tag}"
-
         if isinstance(manifest, ImageManifest):
             fd, config_file = mkstemp()
 
@@ -437,17 +435,13 @@ class Repository(Registry):  # type: ignore[misc]
                 )
 
                 self._logger.debug(
-                    f"gardenlinux.oci.Repository.push_manifest(): Successfully pushed config for {self._repository_name}:{registry_reference}"
+                    f"gardenlinux.oci.Repository.push_manifest(): Successfully pushed config for {self._repository_name}:{self._repository_tag}"
                 )
             finally:
                 Path(config_file).unlink()
 
-            registry_reference += f"-{manifest.flavor}-{manifest.version}-{manifest.commit}-{manifest.arch}"
-        elif not registry_reference:
-            raise RuntimeError("Failed to push OCI manifest with invalid tag")
-
         manifest_repository = OrasContainer(
-            f"{self._repository_url}:{registry_reference}"
+            f"{self._repository_url}:{self._repository_tag}"
         )
 
         self._check_200_response(self.upload_manifest(manifest, manifest_repository))
