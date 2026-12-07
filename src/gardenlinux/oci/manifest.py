@@ -8,7 +8,7 @@ import json
 from collections.abc import Mapping
 from copy import deepcopy
 from hashlib import sha256
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from oras.defaults import annotation_title as ANNOTATION_TITLE
 
@@ -62,6 +62,9 @@ class Manifest(dict):  # type: ignore[type-arg]
         """
 
         dict.__init__(self)
+
+        self._registry_digest: Optional[str] = None
+        self._registry_size: Optional[int] = None
 
         self.update(deepcopy(empty_manifest_metadata))
 

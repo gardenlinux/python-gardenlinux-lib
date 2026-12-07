@@ -640,6 +640,11 @@ class Repository(Registry):  # type: ignore[misc]
                 manifest_type = ImageManifest
 
             manifest = manifest_type(**response_data)
+
+            registry_digest = response.headers.get("Docker-Content-Digest")
+            if registry_digest:
+                manifest._registry_digest = registry_digest
+                manifest._registry_size = len(response.content)
         else:
             response.raise_for_status()
 

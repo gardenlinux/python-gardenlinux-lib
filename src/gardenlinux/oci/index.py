@@ -99,6 +99,11 @@ class Index(dict):  # type: ignore[type-arg]
         if not isinstance(manifest, dict):
             raise TypeError("Unexpected manifest type given")
 
+        # Capture registry-authoritative values before constructing a new ImageManifest,
+        # as the constructor won't copy non-dict instance attributes.
+        registry_digest = getattr(manifest, "_registry_digest", None)
+        registry_size = getattr(manifest, "_registry_size", None)
+
         image_manifest = ImageManifest(manifest)
 
         if image_manifest.size < 1:
@@ -127,8 +132,12 @@ class Index(dict):  # type: ignore[type-arg]
 
         index_manifest = Manifest()
         index_manifest["mediaType"] = image_manifest_data["mediaType"]
-        index_manifest["digest"] = image_manifest.digest
-        index_manifest["size"] = image_manifest.size
+        if registry_digest and registry_size:
+            index_manifest["digest"] = registry_digest
+            index_manifest["size"] = registry_size
+        else:
+            index_manifest["digest"] = image_manifest.digest
+            index_manifest["size"] = image_manifest.size
         index_manifest["annotations"] = image_annotations
 
         annotation_arch_key = ImageManifest.ANNOTATION_ARCH_KEY
