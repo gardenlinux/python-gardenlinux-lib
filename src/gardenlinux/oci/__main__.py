@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from .image_manifest import ImageManifest
+from .manifest import Manifest
 from .podman import Podman
 from .podman_context import PodmanContext
 from .repository import Repository
@@ -501,13 +502,18 @@ def main() -> None:
     parser = get_parser()
     args = parser.parse_args()
 
+    # typing
+    manifest: Optional[Manifest | ImageManifest] = None
+
     match args.action:
         case "add-image-to-index":
             manifest_repository = Repository(
                 f"{args.repository}:{args.tag}", insecure=args.insecure
             )
 
-            manifest = manifest_repository.read_manifest()
+            manifest_bytes_data = manifest_repository.read_manifest_bytes()
+
+            manifest = ImageManifest.from_bytes(manifest_bytes_data)
             manifest_annotations = manifest["annotations"]
 
             if (
@@ -528,15 +534,15 @@ def main() -> None:
                         platform_data[1]
                     )
 
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.read_or_generate_index()
-            image_index.add_manifest(manifest)
+            image_index = index_repository.read_or_generate_index()
+            image_index.add_manifest(manifest, manifest_bytes_data)
 
-            index_resource.push_index(image_index)
-            index_resource.push_index_for_tags(image_index, args.additional_tag)
+            index_repository.push_index(image_index)
+            index_repository.push_index_for_tags(image_index, args.additional_tag)
         case "build-image":
             podman = Podman()
 
@@ -586,13 +592,13 @@ def main() -> None:
             result = Podman().load_oci_archives_from_directory(args.directory)
             print(json.dumps(result))
         case "new-index":
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.generate_index()
-            index_resource.push_index(image_index)
-            index_resource.push_index_for_tags(image_index, args.additional_tag)
+            image_index = index_repository.generate_index()
+            index_repository.push_index(image_index)
+            index_repository.push_index_for_tags(image_index, args.additional_tag)
         case "pull-image":
             _set_podman_auth_data_from_env(args.repository)
 
@@ -611,14 +617,14 @@ def main() -> None:
             registry_name = args.destination if args.destination else args.repository
 
             image_manifest = None
-            image_resource = Repository(registry_name, insecure=args.insecure)
+            image_repository = Repository(registry_name, insecure=args.insecure)
             is_modified = args.cname or args.arch or args.version or args.commit
 
             if is_modified or args.cosign_file:
-                image_manifest = image_resource.get_image_manifest_object()
+                image_manifest = image_repository.get_image_manifest_object()
 
             if is_modified:
-                image_resource.extend_image_manifest(
+                image_repository.extend_image_manifest(
                     image_manifest,  # type: ignore[arg-type]
                     args.cname,
                     args.arch,
@@ -626,7 +632,7 @@ def main() -> None:
                     args.commit,
                 )
 
-                image_resource.push_manifest(
+                image_repository.push_manifest(
                     image_manifest,  # type: ignore[arg-type]
                     args.manifest_file,
                     args.additional_tag,
@@ -635,20 +641,20 @@ def main() -> None:
             if args.cosign_file:
                 print(image_manifest.digest, file=open(args.cosign_file, "w"))  # type: ignore[union-attr]
         case "push-index-from-directory":
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            index_resource.push_index_from_directory(
+            index_repository.push_index_from_directory(
                 args.directory, args.additional_tag
             )
         case "push-index-tags":
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.read_or_generate_index()
-            index_resource.push_index_for_tags(image_index, args.tag)
+            image_index = index_repository.read_or_generate_index()
+            index_repository.push_index_for_tags(image_index, args.tag)
         case "push-manifest":
             tag = ImageManifest.get_tag_for_image_manifest_values(
                 args.cname, args.arch, args.version, args.commit
