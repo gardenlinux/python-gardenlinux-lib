@@ -462,7 +462,23 @@ class ImageManifest(Manifest):
             fp.write(self.json)
 
     @staticmethod
-    def get_tag_for_image_manifest(manifest: ImageManifest) -> str:
+    def from_bytes(data: bytes) -> "ImageManifest":
+        """
+        Returns an OCI manifest instance for the bytes given.
+
+        :return: (object) OCI manifest instance
+        :since:  1.1.0
+        """
+
+        manifest = Manifest.from_bytes(data)
+
+        if manifest.get("mediaType") != IMAGE_MANIFEST_MEDIA_TYPE:
+            raise ValueError("OCI manifest given is not an image manifest")
+
+        return ImageManifest(**manifest)
+
+    @staticmethod
+    def get_tag_for_image_manifest(manifest: "ImageManifest") -> str:
         """
         Returns a tag for the given OCI image manifest.
 

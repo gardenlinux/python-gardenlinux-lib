@@ -664,7 +664,7 @@ class Repository(Registry):  # type: ignore[misc]
         """
         Reads the OCI image index from registry.
 
-        :return: OCI image manifest
+        :return: (object) OCI image index
         :since:  1.0.0
         """
 
@@ -677,13 +677,28 @@ class Repository(Registry):  # type: ignore[misc]
 
         return index
 
+    def read_index_bytes(self) -> bytes:
+        """
+        Reads the OCI image index raw bytes data from registry.
+
+        :return: (bytes) OCI image index raw bytes data
+        :since:  1.1.0
+        """
+
+        response = self._get_index_without_response_parsing()
+
+        if not response.ok:
+            response.raise_for_status()
+
+        return response.content
+
     def read_manifest(
         self,
         cname: Optional[str] = None,
         architecture: str = "",
         version: str = "",
         commit: str = "",
-    ) -> Manifest:
+    ) -> Manifest | ImageManifest:
         """
         Reads the OCI manifest from registry.
 
@@ -692,20 +707,16 @@ class Repository(Registry):  # type: ignore[misc]
         :param version: Artifacts version of the manifest
         :param commit: The Git commit ID of the manifest
 
-        :return: OCI image manifest
+        :return: (object) OCI manifest
         :since:  1.0.0
         """
 
         if cname is None:
             manifest_type = Manifest
-            response = self._get_manifest_without_response_parsing(self._repository_tag)
         else:
-            abn_object = ArtifactBaseName(f"{cname}-{architecture}-{version}-{commit}")
             manifest_type = ImageManifest
 
-            response = self._get_manifest_without_response_parsing(
-                f"{self._repository_tag}-{abn_object}-{architecture}"
-            )
+        response = self._read_manifest_response(cname, architecture, version, commit)
 
         if response.ok:
             response_data = response.json()
@@ -721,6 +732,59 @@ class Repository(Registry):  # type: ignore[misc]
             response.raise_for_status()
 
         return manifest
+
+    def read_manifest_bytes(
+        self,
+        cname: Optional[str] = None,
+        architecture: str = "",
+        version: str = "",
+        commit: str = "",
+    ) -> bytes:
+        """
+        Reads the OCI manifest raw bytes data from registry.
+
+        :param cname: Canonical name of the manifest
+        :param architecture: Target architecture of the manifest
+        :param version: Artifacts version of the manifest
+        :param commit: The Git commit ID of the manifest
+
+        :return: (bytes) OCI manifest raw bytes data
+        :since:  1.1.0
+        """
+
+        response = self._read_manifest_response(cname, architecture, version, commit)
+
+        if not response.ok:
+            response.raise_for_status()
+
+        return response.content
+
+    def _read_manifest_response(
+        self,
+        cname: Optional[str] = None,
+        architecture: str = "",
+        version: str = "",
+        commit: str = "",
+    ) -> Response:
+        """
+        Reads the OCI manifest response.
+
+        :param cname: Canonical name of the manifest
+        :param architecture: Target architecture of the manifest
+        :param version: Artifacts version of the manifest
+        :param commit: The Git commit ID of the manifest
+
+        :return: (object) OCI manifest response
+        :since:  1.1.0
+        """
+
+        resource = self._repository_tag
+
+        if cname is not None:
+            abn_object = ArtifactBaseName(f"{cname}-{architecture}-{version}-{commit}")
+            resource += f"-{abn_object}-{architecture}"
+
+        return self._get_manifest_without_response_parsing(resource)
 
     def read_or_generate_index(self) -> Index:
         """
