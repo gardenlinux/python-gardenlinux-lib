@@ -31,27 +31,27 @@ class Manifest(dict):  # type: ignore[type-arg]
 
     ANNOTATION_COMMIT_KEY = "io.gardenlinux.manifest.commit"
     """
-    OCI image manifest GardenLinux commit hash annotation
+    OCI manifest GardenLinux commit hash annotation
     """
     ANNOTATION_COMMIT_DEPRECATED_KEY = "commit"
     """
-    OCI image manifest GardenLinux commit hash deprecated annotation
+    OCI manifest GardenLinux commit hash deprecated annotation
     """
     ANNOTATION_DESCRIPTION_KEY = "org.opencontainers.image.description"
     """
-    OCI image manifest description annotation
+    OCI manifest description annotation
     """
     ANNOTATION_TITLE_KEY = ANNOTATION_TITLE
     """
-    OCI image manifest title annotation
+    OCI manifest title annotation
     """
     ANNOTATION_VERSION_KEY = "io.gardenlinux.manifest.version"
     """
-    OCI image manifest GardenLinux version annotation
+    OCI manifest GardenLinux version annotation
     """
     ANNOTATION_VERSION_DEPRECATED_KEY = "version"
     """
-    OCI image manifest GardenLinux version deprecated annotation
+    OCI manifest GardenLinux version deprecated annotation
     """
 
     def __init__(self, *args: Any, **kwargs: Any):
@@ -123,14 +123,16 @@ class Manifest(dict):  # type: ignore[type-arg]
     @property
     def digest(self) -> str:
         """
-        Returns the OCI image manifest digest.
+        Returns the OCI manifest extended JSON digest.
 
-        :return: (str) OCI image manifest digest
+        Please be aware that this function should only be used for OCI image
+        manifests generated from this class.
+
+        :return: (str) OCI manifest digest
         :since:  0.7.0
         """
 
-        digest = sha256(self.json).hexdigest()
-        return f"sha256:{digest}"
+        return Manifest.get_digest_for_bytes(self.json)
 
     @property
     def extended_dict(self) -> Dict[str, Any]:
@@ -164,9 +166,9 @@ class Manifest(dict):  # type: ignore[type-arg]
     @property
     def json(self) -> bytes:
         """
-        Returns the OCI image manifest as a JSON
+        Returns the OCI manifest as an extended JSON.
 
-        :return: (bytes) OCI image manifest as JSON
+        :return: (bytes) OCI manifest as JSON
         :since:  0.7.0
         """
 
@@ -175,9 +177,12 @@ class Manifest(dict):  # type: ignore[type-arg]
     @property
     def size(self) -> int:
         """
-        Returns the OCI image manifest JSON size in bytes.
+        Returns the OCI manifest extended JSON size in bytes.
 
-        :return: (int) OCI image manifest JSON size in bytes
+        Please be aware that this function should only be used for OCI image
+        manifests generated from this class.
+
+        :return: (int) OCI manifest JSON size in bytes
         :since:  0.7.0
         """
 
@@ -186,7 +191,7 @@ class Manifest(dict):  # type: ignore[type-arg]
     @property
     def version(self) -> str:
         """
-        Returns the GardenLinux version of the OCI image manifest.
+        Returns the GardenLinux version of the OCI manifest.
 
         :return: (str) OCI image GardenLinux version
         :since:  0.7.0
@@ -204,7 +209,7 @@ class Manifest(dict):  # type: ignore[type-arg]
     @version.setter
     def version(self, value: str) -> None:
         """
-        Sets the GardenLinux version of the OCI image manifest.
+        Sets the GardenLinux version of the OCI manifest.
 
         :param value: OCI image GardenLinux version
 
@@ -223,3 +228,26 @@ class Manifest(dict):  # type: ignore[type-arg]
 
         if "annotations" not in self:
             self["annotations"] = {}
+
+    @staticmethod
+    def from_bytes(data: bytes) -> "Manifest":
+        """
+        Returns an OCI manifest instance for the bytes given.
+
+        :return: (object) OCI manifest instance
+        :since:  1.1.0
+        """
+
+        return Manifest(json.loads(data))
+
+    @staticmethod
+    def get_digest_for_bytes(data: bytes) -> str:
+        """
+        Returns the OCI manifest digest.
+
+        :return: (str) OCI manifest digest
+        :since:  1.1.0
+        """
+
+        digest = sha256(data).hexdigest()
+        return f"sha256:{digest}"
