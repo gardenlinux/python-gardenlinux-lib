@@ -81,6 +81,10 @@ class ImageManifest(Manifest):
     """
     OCI image manifest version annotation
     """
+    EMPTY_DESCRIPTOR_MEDIA_TYPE = "application/vnd.oci.empty.v1+json"
+    """
+    OCI empty descriptor media type
+    """
     IMAGE_MANIFEST_MEDIA_TYPE = IMAGE_MANIFEST_MEDIA_TYPE
     """
     OCI image manifest media type
@@ -439,7 +443,13 @@ class ImageManifest(Manifest):
         self._config_bytes = json_dumps(config).encode("utf-8")
 
         config["annotations"] = annotations
-        config["mediaType"] = UNKNOWN_CONFIG_MEDIA_TYPE
+
+        config["mediaType"] = (
+            UNKNOWN_CONFIG_MEDIA_TYPE
+            if config
+            else ImageManifest.EMPTY_DESCRIPTOR_MEDIA_TYPE
+        )
+
         config["size"] = len(self._config_bytes)
         config["digest"] = f"sha256:{sha256(self._config_bytes).hexdigest()}"
 
@@ -460,3 +470,48 @@ class ImageManifest(Manifest):
         # The manifest file must contain the whole OCI image manifest, otherwise digest calculation will fail
         with open(manifest_file_path_name, "wb") as fp:
             fp.write(self.json)
+
+    @staticmethod
+    def from_bytes(data: bytes) -> "ImageManifest":
+        """
+        Returns an OCI manifest instance for the bytes given.
+
+        :return: (object) OCI manifest instance
+        :since:  1.1.0
+        """
+
+        manifest = Manifest.from_bytes(data)
+
+        if manifest.get("mediaType") != IMAGE_MANIFEST_MEDIA_TYPE:
+            raise ValueError("OCI manifest given is not an image manifest")
+
+        return ImageManifest(**manifest)
+
+    @staticmethod
+    def get_tag_for_image_manifest(manifest: "ImageManifest") -> str:
+        """
+        Returns a tag for the given OCI image manifest.
+
+        :param manifest: OCI image manifest
+
+        :since: 1.1.0
+        """
+
+        return f"{manifest.version}-{manifest.flavor}-{manifest.version}-{manifest.commit}-{manifest.arch}"
+
+    @staticmethod
+    def get_tag_for_image_manifest_values(
+        cname: str, architecture: str, version: str, commit: str
+    ) -> str:
+        """
+        Returns an OCI image manifest tag for the given values.
+
+        :param cname: Canonical name of the manifest
+        :param architecture: Target architecture of the manifest
+        :param version: Artifacts version of the manifest
+        :param commit: The commit hash of the manifest
+
+        :since: 1.1.0
+        """
+
+        return f"{version}-{cname}-{architecture}-{version}-{commit}-{architecture}"

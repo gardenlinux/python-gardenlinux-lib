@@ -6,7 +6,7 @@ OCI image index
 
 import json
 from copy import deepcopy
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .image_manifest import ImageManifest
 from .manifest import Manifest
@@ -87,11 +87,14 @@ class Index(dict):  # type: ignore[type-arg]
 
         return manifests
 
-    def add_manifest(self, manifest: Dict[str, Any]) -> None:
+    def add_manifest(
+        self, manifest: Dict[str, Any], raw_json_data: Optional[bytes] = None
+    ) -> None:
         """
         Appends the given OCI image manifest to the index
 
-        :param manifest: OCI image manifest
+        :param manifest:      OCI image manifest
+        :param raw_json_data: Original OCI image manifest bytes
 
         :since: 0.7.0
         """
@@ -127,8 +130,14 @@ class Index(dict):  # type: ignore[type-arg]
 
         index_manifest = Manifest()
         index_manifest["mediaType"] = image_manifest_data["mediaType"]
-        index_manifest["digest"] = image_manifest.digest
-        index_manifest["size"] = image_manifest.size
+
+        if raw_json_data:
+            index_manifest["digest"] = Manifest.get_digest_for_bytes(raw_json_data)
+            index_manifest["size"] = len(raw_json_data)
+        else:
+            index_manifest["digest"] = image_manifest.digest
+            index_manifest["size"] = image_manifest.size
+
         index_manifest["annotations"] = image_annotations
 
         annotation_arch_key = ImageManifest.ANNOTATION_ARCH_KEY
