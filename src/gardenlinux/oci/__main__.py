@@ -636,7 +636,11 @@ def main() -> None:
             _set_podman_auth_data_from_env(args.repository)
 
             is_modified = args.cname or args.arch or args.version or args.commit
-            is_manifest_read_after_push = is_modified or args.cosign_file
+
+            is_manifest_read_after_push = (
+                is_modified or args.cosign_file or args.validate
+            )
+
             registry_name = args.destination
 
             if not args.destination:
