@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Optional
 
 from .image_manifest import ImageManifest
-from .manifest import Manifest
 from .podman import Podman
 from .podman_context import PodmanContext
 from .repository import Repository
@@ -502,9 +501,6 @@ def main() -> None:
     parser = get_parser()
     args = parser.parse_args()
 
-    # typing
-    manifest: Optional[Manifest | ImageManifest] = None
-
     match args.action:
         case "add-image-to-index":
             manifest_repository = Repository(
@@ -513,8 +509,8 @@ def main() -> None:
 
             manifest_bytes_data = manifest_repository.read_manifest_bytes()
 
-            manifest = ImageManifest.from_bytes(manifest_bytes_data)
-            manifest_annotations = manifest["annotations"]
+            image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
+            manifest_annotations = image_manifest["annotations"]
 
             if (
                 args.platform
@@ -539,7 +535,7 @@ def main() -> None:
             )
 
             image_index = index_repository.read_or_generate_index()
-            image_index.add_manifest(manifest, manifest_bytes_data)
+            image_index.add_manifest(image_manifest, manifest_bytes_data)
 
             index_repository.push_index(image_index)
             index_repository.push_index_for_tags(image_index, args.additional_tag)
@@ -614,18 +610,25 @@ def main() -> None:
                 args.repository, oci_tag=args.tag, destination=args.destination
             )
 
-            registry_name = args.destination if args.destination else args.repository
+            registry_name = (
+                args.destination
+                if args.destination
+                else f"{args.repository}:{args.tag}"
+            )
 
-            image_manifest = None
+            image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
             image_repository = Repository(registry_name, insecure=args.insecure)
             is_modified = args.cname or args.arch or args.version or args.commit
 
             if is_modified or args.cosign_file:
-                image_manifest = image_repository.get_image_manifest_object()
+                manifest_bytes_data = image_repository.read_manifest_bytes()
+
+                image_digest = ImageManifest.get_digest_for_bytes(manifest_bytes_data)
+                image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
 
             if is_modified:
                 image_repository.extend_image_manifest(
-                    image_manifest,  # type: ignore[arg-type]
+                    image_manifest,
                     args.cname,
                     args.arch,
                     args.version,
@@ -633,13 +636,15 @@ def main() -> None:
                 )
 
                 image_repository.push_manifest(
-                    image_manifest,  # type: ignore[arg-type]
+                    image_manifest,
                     args.manifest_file,
                     args.additional_tag,
                 )
 
+                image_digest = image_manifest.digest
+
             if args.cosign_file:
-                print(image_manifest.digest, file=open(args.cosign_file, "w"))  # type: ignore[union-attr]
+                print(image_digest, file=open(args.cosign_file, "w"))
         case "push-index-from-directory":
             index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
@@ -707,15 +712,18 @@ def main() -> None:
 
             repository.push_oci_archive(args.oci_archive, args.oci_image_ref_name)
 
-            image_manifest = None
+            image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
             is_modified = args.cname or args.arch or args.version or args.commit
 
             if is_modified or args.cosign_file:
-                image_manifest = repository.get_image_manifest_object()
+                manifest_bytes_data = repository.read_manifest_bytes()
+
+                image_digest = ImageManifest.get_digest_for_bytes(manifest_bytes_data)
+                image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
 
             if is_modified:
                 repository.extend_image_manifest(
-                    image_manifest,  # type: ignore[arg-type]
+                    image_manifest,
                     args.cname,
                     args.arch,
                     args.version,
@@ -723,13 +731,15 @@ def main() -> None:
                 )
 
                 repository.push_manifest(
-                    image_manifest,  # type: ignore[arg-type]
+                    image_manifest,
                     args.manifest_file,
                     additional_tags,
                 )
 
+                image_digest = image_manifest.digest
+
             if args.cosign_file:
-                print(image_manifest.digest, file=open(args.cosign_file, "w"))  # type: ignore[union-attr]
+                print(image_digest, file=open(args.cosign_file, "w"))
         case "save-image":
             podman = Podman()
 
