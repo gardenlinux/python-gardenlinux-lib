@@ -636,7 +636,11 @@ def main() -> None:
             _set_podman_auth_data_from_env(args.repository)
 
             is_modified = args.cname or args.arch or args.version or args.commit
-            is_manifest_read_after_push = is_modified or args.cosign_file
+
+            is_manifest_read_after_push = (
+                is_modified or args.cosign_file or args.validate
+            )
+
             registry_name = args.destination
 
             if not args.destination:
@@ -690,12 +694,12 @@ def main() -> None:
                 args.directory, args.additional_tag, args.validate
             )
         case "push-index-tags":
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.read_or_generate_index()
-            index_resource.push_index_for_tags(image_index, args.tag, args.validate)
+            image_index = index_repository.read_or_generate_index()
+            index_repository.push_index_for_tags(image_index, args.tag, args.validate)
         case "push-manifest":
             tag = ImageManifest.get_tag_for_image_manifest_values(
                 args.cname, args.arch, args.version, args.commit
