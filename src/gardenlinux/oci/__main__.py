@@ -636,7 +636,11 @@ def main() -> None:
             _set_podman_auth_data_from_env(args.repository)
 
             is_modified = args.cname or args.arch or args.version or args.commit
-            is_manifest_read_after_push = is_modified or args.cosign_file
+
+            is_manifest_read_after_push = (
+                is_modified or args.cosign_file or args.validate
+            )
+
             registry_name = args.destination
 
             if not args.destination:
@@ -662,7 +666,7 @@ def main() -> None:
                 image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
 
             if is_modified:
-                image_repository.extend_image_manifest(  # ignore: type[union-attr]
+                image_repository.extend_image_manifest(  # type: ignore[union-attr]
                     image_manifest,
                     args.cname,
                     args.arch,
@@ -670,7 +674,7 @@ def main() -> None:
                     args.commit,
                 )
 
-                image_repository.push_manifest(  # ignore: type[union-attr]
+                image_repository.push_manifest(  # type: ignore[union-attr]
                     image_manifest,
                     args.manifest_file,
                     args.additional_tag,
