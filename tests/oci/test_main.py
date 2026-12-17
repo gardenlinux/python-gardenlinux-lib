@@ -6,10 +6,78 @@ from tempfile import TemporaryDirectory
 import pytest
 
 import gardenlinux.oci.__main__ as oci_main
-from gardenlinux.oci import Podman, Repository
+from gardenlinux.oci import ImageManifest, Podman, Repository
 from gardenlinux.oci.podman_context import PodmanContext
 
-from ..constants import REGISTRY, REPO_NAME, TEST_DATA_DIR
+from ..constants import REGISTRY, REPO_NAME, TEST_COMMIT, TEST_DATA_DIR, TEST_VERSION
+
+
+@pytest.mark.usefixtures("zot_session")
+def test_main_add_image_to_index(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    with PodmanContext() as podman_context, TemporaryDirectory():
+        podman = Podman(insecure=True)
+
+        image_built = None
+        image_id = podman.build(f"{TEST_DATA_DIR}/oci/build", podman=podman_context)
+
+        try:
+            image_built = podman_context.images.get(image_id)
+
+            monkeypatch.setattr(
+                sys,
+                "argv",
+                [
+                    "__main__.py",
+                    "push-image",
+                    "--repository",
+                    image_id,
+                    "--destination",
+                    f"docker://{REGISTRY}/{REPO_NAME}/kidden:latest",
+                    "--cname",
+                    "container-test",
+                    "--arch",
+                    "arm64",
+                    "--version",
+                    TEST_VERSION,
+                    "--commit",
+                    TEST_COMMIT,
+                    "--insecure",
+                ],
+            )
+
+            oci_main.main()
+
+            monkeypatch.setattr(
+                sys,
+                "argv",
+                [
+                    "__main__.py",
+                    "add-image-to-index",
+                    "--repository",
+                    f"{REGISTRY}/{REPO_NAME}/kidden",
+                    "--tag",
+                    "latest",
+                    "--index",
+                    f"{REGISTRY}/{REPO_NAME}/kidden",
+                    "--index-tag",
+                    "main",
+                    "--insecure",
+                ],
+            )
+
+            oci_main.main()
+
+            repository = Repository(
+                f"http://{REGISTRY}/{REPO_NAME}/kidden:main", insecure=True
+            )
+
+            # Assert - the following read would fail if add index has not been successful
+            _ = repository.read_manifest()
+        finally:
+            if image_built is not None:
+                podman_context.images.remove(image_built)
 
 
 def test_main_build_image(
@@ -174,11 +242,87 @@ def test_main_push_image(
                 "argv",
                 [
                     "__main__.py",
+                    "tag-image",
+                    "--repository",
+                    image_id,
+                    "--additional-tag",
+                    f"{REGISTRY}/{REPO_NAME}/kidden:latest",
+                ],
+            )
+
+            oci_main.main()
+
+            monkeypatch.setattr(
+                sys,
+                "argv",
+                [
+                    "__main__.py",
+                    "push-image",
+                    "--repository",
+                    f"{REGISTRY}/{REPO_NAME}/kidden",
+                    "--tag",
+                    "latest",
+                    "--cname",
+                    "container-test",
+                    "--arch",
+                    "arm64",
+                    "--version",
+                    TEST_VERSION,
+                    "--commit",
+                    TEST_COMMIT,
+                    "--insecure",
+                ],
+            )
+
+            oci_main.main()
+
+            # Assert - the following read would fail if push has not been successful
+            repository = Repository(
+                f"http://{REGISTRY}/{REPO_NAME}/kidden:latest", insecure=True
+            )
+
+            manifest = repository.read_manifest()
+
+            assert (
+                manifest["annotations"][ImageManifest.ANNOTATION_ARTIFACT_BASE_NAME_KEY]
+                == f"container-test-arm64-{TEST_VERSION}-{TEST_COMMIT}"
+            )
+        finally:
+            if image_built is not None:
+                podman_context.images.remove(image_built)
+
+
+@pytest.mark.usefixtures("zot_session")
+def test_main_push_image_with_extended_manifest(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    with PodmanContext() as podman_context, TemporaryDirectory():
+        podman = Podman(insecure=True)
+
+        image_built = None
+        image_id = podman.build(f"{TEST_DATA_DIR}/oci/build", podman=podman_context)
+
+        try:
+            image_built = podman_context.images.get(image_id)
+
+            monkeypatch.setattr(
+                sys,
+                "argv",
+                [
+                    "__main__.py",
                     "push-image",
                     "--repository",
                     image_id,
                     "--destination",
                     f"docker://{REGISTRY}/{REPO_NAME}/kidden:latest",
+                    "--cname",
+                    "container-test",
+                    "--arch",
+                    "arm64",
+                    "--version",
+                    TEST_VERSION,
+                    "--commit",
+                    TEST_COMMIT,
                     "--insecure",
                 ],
             )
@@ -225,6 +369,14 @@ def test_main_push_oci_image(
                     f"{REGISTRY}/{REPO_NAME}/kidden",
                     "--tag",
                     "latest",
+                    "--cname",
+                    "container-test",
+                    "--arch",
+                    "arm64",
+                    "--version",
+                    TEST_VERSION,
+                    "--commit",
+                    TEST_COMMIT,
                     "--insecure",
                 ],
             )

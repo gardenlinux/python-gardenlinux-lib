@@ -69,7 +69,9 @@ def _add_build_arg_to_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_cname_to_parser(parser: argparse.ArgumentParser) -> None:
+def _add_cname_to_parser(
+    parser: argparse.ArgumentParser, required: bool = True
+) -> None:
     """
     Add `--cname` to the given argument parser.
 
@@ -80,13 +82,15 @@ def _add_cname_to_parser(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         "--cname",
-        required=True,
+        required=required,
         dest="cname",
         help="Garden Linux Canonical Name",
     )
 
 
-def _add_commit_to_parser(parser: argparse.ArgumentParser) -> None:
+def _add_commit_to_parser(
+    parser: argparse.ArgumentParser, required: bool = True
+) -> None:
     """
     Add `--commit` to the given argument parser.
 
@@ -97,7 +101,7 @@ def _add_commit_to_parser(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         "--commit",
-        required=False,
+        required=required,
         dest="commit",
         help="Commit ID or hash",
     )
@@ -154,7 +158,7 @@ def _add_manifest_file_to_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--manifest-file",
         type=Path,
-        default="manifests/manifest.json",
+        default="oci_manifest.json",
         dest="manifest_file",
         help="A file where the metadata for the pushed manifest is written to.",
     )
@@ -402,7 +406,14 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_repository_to_parser(push_image_parser)
     _add_oci_tag_to_parser(push_image_parser, False)
     _add_oci_destination_to_parser(push_image_parser)
+    _add_cname_to_parser(push_image_parser, False)
+    _add_arch_to_parser(push_image_parser)
+    _add_version_to_parser(push_image_parser)
+    _add_commit_to_parser(push_image_parser, False)
+    _add_manifest_file_to_parser(push_image_parser)
+    _add_cosign_file_to_parser(push_image_parser)
     _add_oci_insecure_to_parser(push_image_parser)
+    _add_additional_tag_list_to_parser(push_image_parser)
 
     push_index_from_directory_parser = subparsers.add_parser(
         "push-index-from-directory"
@@ -454,6 +465,12 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_tag_to_parser(push_oci_archive_parser)
     _add_oci_archive_to_parser(push_oci_archive_parser)
     _add_oci_image_ref_name_to_parser(push_oci_archive_parser)
+    _add_cname_to_parser(push_oci_archive_parser, False)
+    _add_arch_to_parser(push_oci_archive_parser)
+    _add_version_to_parser(push_oci_archive_parser)
+    _add_commit_to_parser(push_oci_archive_parser, False)
+    _add_manifest_file_to_parser(push_oci_archive_parser)
+    _add_cosign_file_to_parser(push_oci_archive_parser)
     _add_oci_insecure_to_parser(push_oci_archive_parser)
     _add_additional_tag_list_to_parser(push_oci_archive_parser)
 
@@ -490,13 +507,12 @@ def main() -> None:
                 f"{args.repository}:{args.tag}", insecure=args.insecure
             )
 
-            manifest = manifest_repository.read_manifest()
-            manifest_annotations = manifest["annotations"]
+            manifest_bytes_data = manifest_repository.read_manifest_bytes()
 
-            if (
-                args.platform
-                and ImageManifest.ANNOTATION_OS_ID_KEY not in manifest_annotations
-            ):
+            image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
+            manifest_annotations = image_manifest["annotations"]
+
+            if args.platform:
                 platform_data = args.platform.split("/", 2)
 
                 manifest_annotations[ImageManifest.ANNOTATION_OS_ID_KEY] = (
@@ -511,15 +527,15 @@ def main() -> None:
                         platform_data[1]
                     )
 
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.read_or_generate_index()
-            image_index.add_manifest(manifest)
+            image_index = index_repository.read_or_generate_index()
+            image_index.add_manifest(image_manifest, manifest_bytes_data)
 
-            index_resource.push_index(image_index)
-            index_resource.push_index_for_tags(image_index, args.additional_tag)
+            index_repository.push_index(image_index)
+            index_repository.push_index_for_tags(image_index, args.additional_tag)
         case "build-image":
             podman = Podman()
 
@@ -569,13 +585,13 @@ def main() -> None:
             result = Podman().load_oci_archives_from_directory(args.directory)
             print(json.dumps(result))
         case "new-index":
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.generate_index()
-            index_resource.push_index(image_index)
-            index_resource.push_index_for_tags(image_index, args.additional_tag)
+            image_index = index_repository.generate_index()
+            index_repository.push_index(image_index)
+            index_repository.push_index_for_tags(image_index, args.additional_tag)
         case "pull-image":
             _set_podman_auth_data_from_env(args.repository)
 
@@ -590,24 +606,67 @@ def main() -> None:
             Podman(insecure=args.insecure).push(
                 args.repository, oci_tag=args.tag, destination=args.destination
             )
+
+            registry_name = args.destination
+
+            if not args.destination:
+                if not args.tag:
+                    raise RuntimeError(
+                        "Tag is required if not push destination is specified"
+                    )
+
+                registry_name = f"{args.repository}:{args.tag}"
+
+            image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
+            image_repository = Repository(registry_name, insecure=args.insecure)
+            is_modified = args.cname or args.arch or args.version or args.commit
+
+            if is_modified or args.cosign_file:
+                manifest_bytes_data = image_repository.read_manifest_bytes()
+
+                image_digest = ImageManifest.get_digest_for_bytes(manifest_bytes_data)
+                image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
+
+            if is_modified:
+                image_repository.extend_image_manifest(
+                    image_manifest,
+                    args.cname,
+                    args.arch,
+                    args.version,
+                    args.commit,
+                )
+
+                image_repository.push_manifest(
+                    image_manifest,
+                    args.manifest_file,
+                    args.additional_tag,
+                )
+
+                image_digest = image_manifest.digest
+
+            if args.cosign_file:
+                print(image_digest, file=open(args.cosign_file, "w"))
         case "push-index-from-directory":
-            index_resource = Repository(
-                f"{args.index}:{args.index_tag}", insecure=args.insecure
-            )
-            index_resource.push_index_from_directory(
-                args.directory, args.additional_tag
-            )
-        case "push-index-tags":
-            index_resource = Repository(
+            index_repository = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_resource.read_or_generate_index()
-            index_resource.push_index_for_tags(image_index, args.tag)
-        case "push-manifest":
-            repository = Repository(
-                f"{args.repository}:{args.version}", insecure=args.insecure
+            index_repository.push_index_from_directory(
+                args.directory, args.additional_tag
             )
+        case "push-index-tags":
+            index_repository = Repository(
+                f"{args.index}:{args.index_tag}", insecure=args.insecure
+            )
+
+            image_index = index_repository.read_or_generate_index()
+            index_repository.push_index_for_tags(image_index, args.tag)
+        case "push-manifest":
+            tag = ImageManifest.get_tag_for_image_manifest_values(
+                args.cname, args.arch, args.version, args.commit
+            )
+
+            repository = Repository(f"{args.repository}:{tag}", insecure=args.insecure)
 
             manifest = repository.read_or_generate_manifest(
                 args.cname, args.arch, args.version, args.commit
@@ -617,15 +676,20 @@ def main() -> None:
                 raise RuntimeError("Data given for OCI image manifest is incomplete")
 
             repository.push_manifest_and_artifacts_from_directory(
-                manifest, args.directory, args.manifest_file, args.additional_tag
+                manifest,
+                args.directory,
+                args.manifest_file,
+                args.additional_tag,
             )
 
             if args.cosign_file:
                 print(manifest.digest, file=open(args.cosign_file, "w"))
         case "push-manifest-tags":
-            repository = Repository(
-                f"{args.repository}:{args.version}", insecure=args.insecure
+            tag = ImageManifest.get_tag_for_image_manifest_values(
+                args.cname, args.arch, args.version, args.commit
             )
+
+            repository = Repository(f"{args.repository}:{tag}", insecure=args.insecure)
 
             manifest = repository.read_or_generate_manifest(
                 args.cname, args.arch, args.version, args.commit
@@ -633,13 +697,50 @@ def main() -> None:
 
             repository.push_manifest_for_tags(manifest, args.tag)
         case "push-oci-archive":
-            repository = Repository(
-                f"{args.repository}:{args.tag}", insecure=args.insecure
-            )
+            additional_tags = args.additional_tag
 
-            repository.push_oci_archive(
-                args.oci_archive, args.oci_image_ref_name, args.additional_tag
-            )
+            if args.cname and args.arch and args.version and args.commit:
+                tag = ImageManifest.get_tag_for_image_manifest_values(
+                    args.cname, args.arch, args.version, args.commit
+                )
+
+                if tag != args.tag:
+                    additional_tags.append(args.tag)
+            else:
+                tag = args.tag
+
+            repository = Repository(f"{args.repository}:{tag}", insecure=args.insecure)
+
+            repository.push_oci_archive(args.oci_archive, args.oci_image_ref_name)
+
+            image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
+            is_modified = args.cname or args.arch or args.version or args.commit
+
+            if is_modified or args.cosign_file:
+                manifest_bytes_data = repository.read_manifest_bytes()
+
+                image_digest = ImageManifest.get_digest_for_bytes(manifest_bytes_data)
+                image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
+
+            if is_modified:
+                repository.extend_image_manifest(
+                    image_manifest,
+                    args.cname,
+                    args.arch,
+                    args.version,
+                    args.commit,
+                )
+
+                repository.push_manifest(
+                    image_manifest,
+                    args.manifest_file,
+                    additional_tags,
+                )
+
+                image_digest = image_manifest.digest
+
+            if args.cosign_file:
+                print(image_digest, file=open(args.cosign_file, "w"))
         case "save-image":
             podman = Podman()
 
