@@ -323,6 +323,24 @@ def _add_oci_tag_to_parser(
     parser.add_argument("--tag", **kwargs)  # type: ignore[arg-type]
 
 
+def _add_validate_to_parser(parser: argparse.ArgumentParser) -> None:
+    """
+    Add `--validate` to the given argument parser.
+
+    :param parser: ArgumentParser instance
+
+    :since: 1.0.0
+    """
+
+    parser.add_argument(
+        "--validate",
+        action=argparse.BooleanOptionalAction,
+        dest="validate",
+        default=True,
+        help="Validate data",
+    )
+
+
 def _add_version_to_parser(parser: argparse.ArgumentParser) -> None:
     """
     Add `--version` to the given argument parser.
@@ -363,6 +381,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_oci_tag_to_parser(add_image_to_index_parser)
     _add_oci_platform_to_parser(add_image_to_index_parser, False)
     _add_oci_insecure_to_parser(add_image_to_index_parser)
+    _add_validate_to_parser(add_image_to_index_parser)
     _add_additional_tag_list_to_parser(add_image_to_index_parser)
 
     build_image_parser = subparsers.add_parser("build-image")
@@ -392,6 +411,7 @@ def get_parser() -> argparse.ArgumentParser:
 
     _add_oci_index_args_to_parser(new_index_parser)
     _add_oci_insecure_to_parser(new_index_parser)
+    _add_validate_to_parser(new_index_parser)
     _add_additional_tag_list_to_parser(new_index_parser)
 
     pull_image_parser = subparsers.add_parser("pull-image")
@@ -412,6 +432,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_commit_to_parser(push_image_parser, False)
     _add_manifest_file_to_parser(push_image_parser)
     _add_cosign_file_to_parser(push_image_parser)
+    _add_validate_to_parser(push_image_parser)
     _add_oci_insecure_to_parser(push_image_parser)
     _add_additional_tag_list_to_parser(push_image_parser)
 
@@ -427,12 +448,14 @@ def get_parser() -> argparse.ArgumentParser:
         help_text="Directory to read index entry files from.",
     )
 
+    _add_validate_to_parser(push_index_from_directory_parser)
     _add_oci_insecure_to_parser(push_index_from_directory_parser)
     _add_additional_tag_list_to_parser(push_index_from_directory_parser)
 
     push_index_tags_parser = subparsers.add_parser("push-index-tags")
 
     _add_oci_index_args_to_parser(push_index_tags_parser)
+    _add_validate_to_parser(push_index_tags_parser)
     _add_oci_insecure_to_parser(push_index_tags_parser)
     _add_oci_tag_to_parser(push_index_tags_parser, multiple=True)
 
@@ -446,6 +469,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_dir_to_parser(push_manifest_parser, "Directory of the build artifacts")
     _add_manifest_file_to_parser(push_manifest_parser)
     _add_cosign_file_to_parser(push_manifest_parser)
+    _add_validate_to_parser(push_manifest_parser)
     _add_oci_insecure_to_parser(push_manifest_parser)
     _add_additional_tag_list_to_parser(push_manifest_parser)
 
@@ -456,6 +480,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_arch_to_parser(push_manifest_tags_parser)
     _add_version_to_parser(push_manifest_tags_parser)
     _add_commit_to_parser(push_manifest_tags_parser)
+    _add_validate_to_parser(push_manifest_tags_parser)
     _add_oci_insecure_to_parser(push_manifest_tags_parser)
     _add_oci_tag_to_parser(push_manifest_tags_parser, multiple=True)
 
@@ -471,6 +496,7 @@ def get_parser() -> argparse.ArgumentParser:
     _add_commit_to_parser(push_oci_archive_parser, False)
     _add_manifest_file_to_parser(push_oci_archive_parser)
     _add_cosign_file_to_parser(push_oci_archive_parser)
+    _add_validate_to_parser(push_oci_archive_parser)
     _add_oci_insecure_to_parser(push_oci_archive_parser)
     _add_additional_tag_list_to_parser(push_oci_archive_parser)
 
@@ -534,8 +560,11 @@ def main() -> None:
             image_index = index_repository.read_or_generate_index()
             image_index.add_manifest(image_manifest, manifest_bytes_data)
 
-            index_repository.push_index(image_index)
-            index_repository.push_index_for_tags(image_index, args.additional_tag)
+            index_repository.push_index(image_index, validate=args.validate)
+
+            index_repository.push_index_for_tags(
+                image_index, args.additional_tag, args.validate
+            )
         case "build-image":
             podman = Podman()
 
@@ -590,8 +619,11 @@ def main() -> None:
             )
 
             image_index = index_repository.generate_index()
-            index_repository.push_index(image_index)
-            index_repository.push_index_for_tags(image_index, args.additional_tag)
+            index_repository.push_index(image_index, validate=args.validate)
+
+            index_repository.push_index_for_tags(
+                image_index, args.additional_tag, args.validate
+            )
         case "pull-image":
             _set_podman_auth_data_from_env(args.repository)
 
@@ -603,32 +635,38 @@ def main() -> None:
         case "push-image":
             _set_podman_auth_data_from_env(args.repository)
 
-            Podman(insecure=args.insecure).push(
-                args.repository, oci_tag=args.tag, destination=args.destination
+            is_modified = args.cname or args.arch or args.version or args.commit
+
+            is_manifest_read_after_push = (
+                is_modified or args.cosign_file or args.validate
             )
 
             registry_name = args.destination
 
             if not args.destination:
-                if not args.tag:
+                if is_manifest_read_after_push and not args.tag:
                     raise RuntimeError(
-                        "Tag is required if not push destination is specified"
+                        "Tag is required if no push destination is specified"
                     )
 
                 registry_name = f"{args.repository}:{args.tag}"
 
-            image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
-            image_repository = Repository(registry_name, insecure=args.insecure)
-            is_modified = args.cname or args.arch or args.version or args.commit
+            Podman(insecure=args.insecure).push(
+                args.repository, oci_tag=args.tag, destination=args.destination
+            )
 
-            if is_modified or args.cosign_file:
+            image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
+            image_repository = None
+
+            if is_manifest_read_after_push:
+                image_repository = Repository(registry_name, insecure=args.insecure)
                 manifest_bytes_data = image_repository.read_manifest_bytes()
 
                 image_digest = ImageManifest.get_digest_for_bytes(manifest_bytes_data)
                 image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
 
             if is_modified:
-                image_repository.extend_image_manifest(
+                image_repository.extend_image_manifest(  # type: ignore[union-attr]
                     image_manifest,
                     args.cname,
                     args.arch,
@@ -636,7 +674,7 @@ def main() -> None:
                     args.commit,
                 )
 
-                image_repository.push_manifest(
+                image_repository.push_manifest(  # type: ignore[union-attr]
                     image_manifest,
                     args.manifest_file,
                     args.additional_tag,
@@ -652,15 +690,15 @@ def main() -> None:
             )
 
             index_repository.push_index_from_directory(
-                args.directory, args.additional_tag
+                args.directory, args.additional_tag, args.validate
             )
         case "push-index-tags":
-            index_repository = Repository(
+            index_resource = Repository(
                 f"{args.index}:{args.index_tag}", insecure=args.insecure
             )
 
-            image_index = index_repository.read_or_generate_index()
-            index_repository.push_index_for_tags(image_index, args.tag)
+            image_index = index_resource.read_or_generate_index()
+            index_resource.push_index_for_tags(image_index, args.tag, args.validate)
         case "push-manifest":
             tag = ImageManifest.get_tag_for_image_manifest_values(
                 args.cname, args.arch, args.version, args.commit
@@ -680,6 +718,7 @@ def main() -> None:
                 args.directory,
                 args.manifest_file,
                 args.additional_tag,
+                args.validate,
             )
 
             if args.cosign_file:
@@ -695,7 +734,7 @@ def main() -> None:
                 args.cname, args.arch, args.version, args.commit
             )
 
-            repository.push_manifest_for_tags(manifest, args.tag)
+            repository.push_manifest_for_tags(manifest, args.tag, args.validate)
         case "push-oci-archive":
             additional_tags = args.additional_tag
 
