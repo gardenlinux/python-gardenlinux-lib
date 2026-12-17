@@ -158,7 +158,7 @@ def _add_manifest_file_to_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--manifest-file",
         type=Path,
-        default="manifests/manifest.json",
+        default="oci_manifest.json",
         dest="manifest_file",
         help="A file where the metadata for the pushed manifest is written to.",
     )
