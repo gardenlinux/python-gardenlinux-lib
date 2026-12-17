@@ -512,10 +512,7 @@ def main() -> None:
             image_manifest = ImageManifest.from_bytes(manifest_bytes_data)
             manifest_annotations = image_manifest["annotations"]
 
-            if (
-                args.platform
-                and ImageManifest.ANNOTATION_OS_ID_KEY not in manifest_annotations
-            ):
+            if args.platform:
                 platform_data = args.platform.split("/", 2)
 
                 manifest_annotations[ImageManifest.ANNOTATION_OS_ID_KEY] = (
