@@ -607,11 +607,15 @@ def main() -> None:
                 args.repository, oci_tag=args.tag, destination=args.destination
             )
 
-            registry_name = (
-                args.destination
-                if args.destination
-                else f"{args.repository}:{args.tag}"
-            )
+            registry_name = args.destination
+
+            if not args.destination:
+                if not args.tag:
+                    raise RuntimeError(
+                        "Tag is required if not push destination is specified"
+                    )
+
+                registry_name = f"{args.repository}:{args.tag}"
 
             image_manifest: Optional[ImageManifest] = None  # type: ignore[no-redef]
             image_repository = Repository(registry_name, insecure=args.insecure)
