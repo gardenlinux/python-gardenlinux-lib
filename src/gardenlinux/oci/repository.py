@@ -711,9 +711,7 @@ class Repository(Registry):  # type: ignore[misc]
             tar_file.extractall(tmpdir)
 
             layout = NewLayout(tmpdir)
-            layout.push_to_registry(
-                self, registry_name, do_chunked=True, tag=oci_image_ref_name
-            )
+            layout.push_to_registry(self, registry_name, tag=oci_image_ref_name)
 
         self._logger.info(f"Successfully pushed {registry_name}")
 
