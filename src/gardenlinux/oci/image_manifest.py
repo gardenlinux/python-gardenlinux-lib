@@ -81,6 +81,10 @@ class ImageManifest(Manifest):
     """
     OCI image manifest version annotation
     """
+    EMPTY_DESCRIPTOR_MEDIA_TYPE = "application/vnd.oci.empty.v1+json"
+    """
+    OCI empty descriptor media type
+    """
     IMAGE_MANIFEST_MEDIA_TYPE = IMAGE_MANIFEST_MEDIA_TYPE
     """
     OCI image manifest media type
@@ -439,7 +443,13 @@ class ImageManifest(Manifest):
         self._config_bytes = json_dumps(config).encode("utf-8")
 
         config["annotations"] = annotations
-        config["mediaType"] = UNKNOWN_CONFIG_MEDIA_TYPE
+
+        config["mediaType"] = (
+            UNKNOWN_CONFIG_MEDIA_TYPE
+            if config
+            else ImageManifest.EMPTY_DESCRIPTOR_MEDIA_TYPE
+        )
+
         config["size"] = len(self._config_bytes)
         config["digest"] = f"sha256:{sha256(self._config_bytes).hexdigest()}"
 
