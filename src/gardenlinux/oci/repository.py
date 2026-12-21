@@ -345,7 +345,7 @@ class Repository(Registry):  # type: ignore[misc]
 
             assert index.extended_dict == self.get_manifest(
                 f"{self._repository_url}:{reference}",
-                allowed_media_type=OCI_IMAGE_INDEX_MEDIA_TYPE,
+                allowed_media_type=[OCI_IMAGE_INDEX_MEDIA_TYPE],
             ), "OCI index JSON data mismatch"
 
     def push_index_from_directory(
@@ -377,8 +377,11 @@ class Repository(Registry):  # type: ignore[misc]
         new_entries = 0
 
         for file_path_name in manifests_dir.iterdir():  # type: ignore[attr-defined]
-            with open(file_path_name, "r") as fp:
-                manifest = json.loads(fp.read())
+            with open(file_path_name, "rb") as fp:
+                manifest_data = fp.read()
+
+                manifest = json.loads(manifest_data)
+                manifest_digest = Manifest.get_digest_for_bytes(manifest_data)
 
             if (
                 manifest["annotations"][ImageManifest.ANNOTATION_ARTIFACT_BASE_NAME_KEY]
@@ -390,9 +393,9 @@ class Repository(Registry):  # type: ignore[misc]
                     ]
                 ]
 
-                if manifest["digest"] == existing_manifest["digest"]:
+                if manifest_digest == existing_manifest["digest"]:
                     self._logger.debug(
-                        f"gardenlinux.oci.Repository.push_index_from_directory(): Skipping manifest with digest {manifest['digest']} - already exists"
+                        f"gardenlinux.oci.Repository.push_index_from_directory(): Skipping manifest with digest {manifest_digest} - already exists"
                     )
 
                     continue
@@ -410,7 +413,7 @@ class Repository(Registry):  # type: ignore[misc]
         if validate:
             assert index.extended_dict == self.get_manifest(
                 f"{self._repository_url}:{self._repository_tag}",
-                allowed_media_type=OCI_IMAGE_INDEX_MEDIA_TYPE,
+                allowed_media_type=[OCI_IMAGE_INDEX_MEDIA_TYPE],
             ), "OCI index JSON data mismatch"
 
         self._logger.info(f"Index pushed with {new_entries} new entries")
