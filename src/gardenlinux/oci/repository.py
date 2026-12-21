@@ -345,7 +345,7 @@ class Repository(Registry):  # type: ignore[misc]
 
             assert index.extended_dict == self.get_manifest(
                 f"{self._repository_url}:{reference}",
-                allowed_media_type=OCI_IMAGE_INDEX_MEDIA_TYPE,
+                allowed_media_type=[OCI_IMAGE_INDEX_MEDIA_TYPE],
             ), "OCI index JSON data mismatch"
 
     def push_index_from_directory(
@@ -413,7 +413,7 @@ class Repository(Registry):  # type: ignore[misc]
         if validate:
             assert index.extended_dict == self.get_manifest(
                 f"{self._repository_url}:{self._repository_tag}",
-                allowed_media_type=OCI_IMAGE_INDEX_MEDIA_TYPE,
+                allowed_media_type=[OCI_IMAGE_INDEX_MEDIA_TYPE],
             ), "OCI index JSON data mismatch"
 
         self._logger.info(f"Index pushed with {new_entries} new entries")
