@@ -13,6 +13,7 @@ from os import PathLike, fdopen, getenv
 from pathlib import Path
 from tarfile import TarFile
 from tempfile import TemporaryDirectory, mkstemp
+from time import sleep
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -28,6 +29,7 @@ from ..constants import (
     GL_CONTAINER_REGISTRY_BASE_URL,
     GL_DISTRIBUTION_NAME,
     OCI_IMAGE_INDEX_MEDIA_TYPE,
+    REQUESTS_TIMEOUTS,
 )
 from ..features import ArtifactBaseName
 from ..logger import LoggerSetup
@@ -128,6 +130,26 @@ class Repository(Registry):  # type: ignore[misc]
                     self.login(username, password)
                 except Exception as login_error:
                     self._logger.error(f"Login error: {str(login_error)}")
+
+    def _check_200_completed_response(self, response: Response) -> None:
+        """
+        Waits for a manifest response to be reported as completed.
+
+        :param reference: OCI repository reference (tag)
+
+        :since: 1.1.3
+        """
+
+        self._check_200_response(response)
+
+        if response.status_code == 202:
+            for _ in range(0, 50 * REQUESTS_TIMEOUTS[1]):
+                test_response = self.do_request(response.url)
+
+                if test_response.status_code in [200, 201, 202]:
+                    break
+
+                sleep(0.2)
 
     def extend_image_manifest(
         self,
@@ -338,7 +360,7 @@ class Repository(Registry):  # type: ignore[misc]
         if tag is not None:
             index_kwargs["reference"] = tag
 
-        self._check_200_response(self._upload_index(index, **index_kwargs))
+        self._check_200_completed_response(self._upload_index(index, **index_kwargs))
 
         if validate:
             reference = index_kwargs.get("reference", self._repository_tag)
@@ -491,7 +513,9 @@ class Repository(Registry):  # type: ignore[misc]
             f"{self._repository_url}:{self._repository_tag}"
         )
 
-        self._check_200_response(self.upload_manifest(manifest, manifest_repository))
+        self._check_200_completed_response(
+            self.upload_manifest(manifest, manifest_repository)
+        )
 
         if validate:
             assert manifest.extended_dict == self.get_manifest_object(
@@ -673,7 +697,7 @@ class Repository(Registry):  # type: ignore[misc]
         for tag in tags:
             manifest_repository = OrasContainer(f"{self._repository_url}:{tag}")
 
-            self._check_200_response(
+            self._check_200_completed_response(
                 self.upload_manifest(manifest, manifest_repository)
             )
 
