@@ -1,5 +1,5 @@
 import json
-from collections.abc import MutableMapping, MutableSequence
+from collections.abc import Mapping, MutableMapping, MutableSequence
 from copy import copy
 from importlib.resources import files as resource_files
 from logging import Logger
@@ -75,7 +75,10 @@ class DeploymentPlatform(object):
     @property
     def published_images_by_deployment(self) -> Dict[str, Any]:
         image_metadata = self._image_metadata.get("published_image_metadata", {})
-        result = {}
+        result: Dict[str, Any] = {}
+
+        if not isinstance(image_metadata, Mapping):
+            return result
 
         match self._platform_data.get("mapping_type"):
             case "azure_gallery_and_marketplace_list":
@@ -87,6 +90,9 @@ class DeploymentPlatform(object):
                     match pset:
                         case "published_gallery_images":
                             for image_data in image_metadata[pset]:
+                                if not isinstance(image_data, Mapping):
+                                    continue
+
                                 mapping_entry = entry_template.format_map(
                                     _PermissiveDict(image_data)
                                 )
@@ -97,9 +103,13 @@ class DeploymentPlatform(object):
                                 gallery_images_list.append(published_image_data)
                         case "published_marketplace_images":
                             for image_data in image_metadata[pset]:
+                                if not isinstance(image_data, Mapping):
+                                    continue
+
                                 mapping_entry = entry_template.format_map(
                                     _PermissiveDict(image_data)
                                 )
+
                                 published_image_data = json.loads(
                                     f"{{{mapping_entry}}}"
                                 )
@@ -123,6 +133,9 @@ class DeploymentPlatform(object):
 
                 for region_set in image_metadata:
                     for image_data in image_metadata[region_set]:
+                        if not isinstance(image_data, Mapping):
+                            continue
+
                         entry_template = self._platform_data["mapping_entry_json"][1:-1]
 
                         mapping_entry = entry_template.format_map(
