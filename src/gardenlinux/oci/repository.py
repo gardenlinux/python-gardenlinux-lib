@@ -141,15 +141,22 @@ class Repository(Registry):  # type: ignore[misc]
         """
 
         self._check_200_response(response)
+        test_response = response
 
-        if response.status_code == 202:
-            for _ in range(0, 50 * REQUESTS_TIMEOUTS[1]):
-                test_response = self.do_request(response.url)
+        for _ in range(0, 50 * REQUESTS_TIMEOUTS[1]):
+            test_response = self.do_request(
+                response.url,
+                headers={
+                    "Accept": f"{OCI_IMAGE_INDEX_MEDIA_TYPE}, {OCI_IMAGE_MANIFEST_MEDIA_TYPE}"
+                },
+            )
 
-                if test_response.status_code in [200, 201, 202]:
-                    break
+            if test_response.status_code in [200, 201, 202]:
+                break
 
-                sleep(0.2)
+            sleep(0.2)
+
+        self._check_200_response(test_response)
 
     def extend_image_manifest(
         self,
